@@ -1,0 +1,2 @@
+npx cap copy 1. adım as aktarma 
+npx cap open android 2. adım as açma 

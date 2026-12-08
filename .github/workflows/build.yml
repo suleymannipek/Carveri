@@ -1,0 +1,57 @@
+name: Otomatik Android APK Derle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Node.js Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Paketleri Yükle
+        run: npm install --legacy-peer-deps
+
+      - name: İmza Anahtarını Geri Yükle
+        if: ${{ secrets.DEBUG_KEYSTORE_BASE64 != '' }}
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d '\r\n' | base64 -d > ~/.android/debug.keystore
+
+      - name: Sürüm Numarasını İşle
+        run: sed -i "s/const APP_BUILD = [0-9]*;/const APP_BUILD = ${{ github.run_number }};/" www/index.html
+
+      - name: Capacitor Android Eşitle
+        run: npx cap sync android
+
+      - name: APK Derle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: GitHub Release ve APK Yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: CarVeri Sürüm #${{ github.run_number }}
+          body: GitHub üzerinden otomatik derlenen güncel Android APK paketi.
+          files: android/app/build/outputs/apk/debug/app-debug.apk

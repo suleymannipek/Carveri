@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Carveri</string>
+    <string name="title_activity_main">Carveri</string>
+    <string name="package_name">com.carveri.app</string>
+	<string name="server_client_id">855714095907-38v7m22pbaqsq8itjikuid2f90tnuoqo.apps.googleusercontent.com</string>
+    <string name="custom_url_scheme">com.carveri.app</string>
+</resources>
