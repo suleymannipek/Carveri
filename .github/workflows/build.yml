@@ -21,11 +21,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Java 17 Kur
+      - name: Java 21 Kur
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Paketleri Yükle
         run: npm install --legacy-peer-deps
