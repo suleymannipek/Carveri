@@ -5265,5 +5265,31 @@ function saveRewardEntry(e) {
   </div>
 </div>
 
+<<script>
+  (function hideGoogleCloudOption() {
+    const hideMatchingNodes = () => {
+      const driveCard = document.getElementById("btnGdriveAuth")?.closest(".custom-card");
+      if (driveCard) {
+        driveCard.style.setProperty("display", "none", "important");
+      }
+
+      document.querySelectorAll("button, a, label, div, li, tr").forEach((el) => {
+        if (el.children.length > 5) return;
+        const txt = (el.innerText || "").trim();
+        if (/\bbulut\b/i.test(txt) && !/zip/i.test(txt)) {
+          const targetCard = el.closest(".custom-card, .card, .backup-card, .setting-item, .list-group-item") || el;
+          targetCard.style.setProperty("display", "none", "important");
+        }
+      });
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", hideMatchingNodes);
+    } else {
+      hideMatchingNodes();
+    }
+    setTimeout(hideMatchingNodes, 500);
+  })();
+</script>
 </body>
   </html>
