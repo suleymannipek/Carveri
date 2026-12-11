@@ -2462,259 +2462,310 @@
         btn.disabled = false;
       }
     }
+	
+	// Android ve Tarayıcı Uyumlu Ortak Dosya Kaydetme / Paylaşma Yardımcısı
+async function saveOrShareAndroidFile(blob, fileName, mimeType) {
+  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+    const { Filesystem, Share } = window.Capacitor.Plugins || {};
+    if (Filesystem) {
+      const base64Data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
 
-    // Android ve Tarayıcı Uyumlu Ortak Dosya Kaydetme / Paylaşma Yardımcısı
-    async function saveOrShareAndroidFile(blob, fileName, mimeType) {
-      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-        const { Filesystem, Share } = window.Capacitor.Plugins || {};
-        if (Filesystem) {
-          const base64Data = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result.split(",")[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
+      const saved = await Filesystem.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: "CACHE",
+        recursive: true
+      });
 
-          const saved = await Filesystem.writeFile({
-            path: fileName,
-            data: base64Data,
-            directory: "DOCUMENTS",
-            recursive: true
-          });
-
-          if (Share) {
-            await Share.share({
-              title: fileName,
-              url: saved.uri,
-              dialogTitle: "Dosyayı Kaydet veya Paylaş"
-            });
-          } else {
-            alert("✓ Dosya Belgeler klasörüne kaydedildi: " + fileName);
-          }
-          return;
-        }
-      }
-
-      const fileObj = new File([blob], fileName, { type: mimeType });
-      if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
-        await navigator.share({ files: [fileObj], title: fileName });
-        return;
-      }
-
-      const downloadUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
-    }
-
-    // --- ZIP TABANLI YEDEKLEME SİSTEMİ ---
-    async function exportBackupZip() {
-      try {
-        if (typeof JSZip === "undefined") {
-          return alert("JSZip kütüphanesi yüklenemedi. Lütfen kütüphanenin libs klasöründe mevcut olduğunu kontrol edin.");
-        }
-
-        const nowStr = new Date().toLocaleString('tr-TR');
-        lastBackupTimestamp = nowStr;
-        localStorage.setItem(STORAGE_PREFIX + "last_backup", nowStr);
-        const badge = document.getElementById("lastBackupTimeBadge");
-        if (badge) badge.innerText = `Son Yedek: ${nowStr}`;
-
-        const zip = new JSZip();
-
-        const dataJson = {
-          fuels: (window.fuels && Array.isArray(window.fuels)) ? window.fuels : [],
-          odoLogs: (window.odoLogs && Array.isArray(window.odoLogs)) ? window.odoLogs : [],
-          expenses: (window.expenses && Array.isArray(window.expenses)) ? window.expenses : [],
-          tires: window.tireData || window.defaultTireData,
-          profile: window.carProfile || defaultProfile,
-          notes: window.vehicleNotes || "",
-          activeRoute: window.activeRoute || null,
-          completedRoutes: window.completedRoutes || [],
-          paymentMethods: window.customPaymentMethods || ["Nakit"],
-          cardRewards: window.cardRewards || {},
-          exportedAt: getNowLocalISO()
-        };
-
-        zip.file("veriler.json", JSON.stringify(dataJson, null, 2));
-
-        const docsFolder = zip.folder("belgeler");
-        const allDocs = await getAllDocsFromDB();
-        
-        for (const [docId, dataUri] of Object.entries(allDocs)) {
-          if (!dataUri) continue;
-          const commaIdx = dataUri.indexOf(",");
-          if (commaIdx === -1) continue;
-          
-          const metaPart = dataUri.substring(0, commaIdx);
-          const base64Content = dataUri.substring(commaIdx + 1);
-
-          let ext = ".jpg";
-          if (metaPart.includes("pdf")) ext = ".pdf";
-          else if (metaPart.includes("png")) ext = ".png";
-          else if (metaPart.includes("webp")) ext = ".webp";
-
-          docsFolder.file(`${docId}${ext}`, base64Content, { base64: true });
-        }
-
-        const blob = await zip.generateAsync({ type: "blob" });
-        const fileName = `Carveri_Yedek_${new Date().toISOString().split("T")[0]}.zip`;
-        await saveOrShareAndroidFile(blob, fileName, "application/zip");
-      } catch (err) {
-        if (err && err.name !== "AbortError") {
-          alert("ZIP yedekleme hatası: " + err.message);
-        }
-      }
-    }
-
-    async function importBackupFile(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      try {
-        if (file.name.endsWith(".zip")) {
-          if (typeof JSZip === "undefined") return alert("JSZip kütüphanesi yüklenemedi.");
-          
-          const zip = await JSZip.loadAsync(file);
-          const jsonFile = zip.file("veriler.json");
-          if (!jsonFile) return alert("Hata: ZIP içinde 'veriler.json' bulunamadı.");
-
-          const jsonText = await jsonFile.async("text");
-          const p = JSON.parse(jsonText);
-
-          window.fuels = Array.isArray(p.fuels) ? p.fuels : [];
-          window.odoLogs = Array.isArray(p.odoLogs) ? p.odoLogs : [];
-          window.expenses = Array.isArray(p.expenses) ? p.expenses : [];
-          window.tireData = p.tires || window.defaultTireData;
-          window.carProfile = p.profile || defaultProfile;
-          window.vehicleNotes = p.notes || "";
-          window.activeRoute = p.activeRoute || null;
-          window.completedRoutes = Array.isArray(p.completedRoutes) ? p.completedRoutes : [];
-          window.customPaymentMethods = Array.isArray(p.paymentMethods) ? p.paymentMethods : ["Nakit", "Bonus", "Maximum", "World"];
-          window.cardRewards = p.cardRewards || {};
-
-          const docEntries = Object.keys(zip.files).filter(k => k.startsWith("belgeler/") && !zip.files[k].dir);
-          for (const path of docEntries) {
-            const fileName = path.split("/").pop();
-            const match = fileName.match(/^(.+?)(\.[^.]*)?$/);
-            const docId = match ? match[1] : fileName;
-            const ext = match && match[2] ? match[2].toLowerCase() : "";
-
-            let mime = "image/jpeg";
-            if (ext === ".pdf") mime = "application/pdf";
-            else if (ext === ".png") mime = "image/png";
-            else if (ext === ".webp") mime = "image/webp";
-
-            const b64 = await zip.file(path).async("base64");
-            const dataUri = `data:${mime};base64,${b64}`;
-            await saveDocToDB(docId, dataUri);
-          }
-
-          persistAllData(); persistPaymentMethods(); populateYearSelector(); renderTiresTab(); renderAll();
-          alert("✓ ZIP yedeği başarıyla geri yüklendi!");
-          e.target.value = "";
-
-        } else if (file.name.endsWith(".json")) {
-          const reader = new FileReader();
-          reader.onload = async (ev) => {
-            try {
-              let rawText = ev.target.result.trim();
-              if (rawText.charCodeAt(0) === 0xFEFF) rawText = rawText.slice(1);
-              let p = JSON.parse(rawText);
-              window.fuels = Array.isArray(p.fuels) ? p.fuels : [];
-              window.odoLogs = Array.isArray(p.odoLogs) ? p.odoLogs : [];
-              window.expenses = Array.isArray(p.expenses) ? p.expenses : [];
-              window.tireData = p.tires || window.defaultTireData;
-              window.carProfile = p.profile || defaultProfile;
-              window.vehicleNotes = p.notes || "";
-              window.activeRoute = p.activeRoute || null;
-              window.completedRoutes = Array.isArray(p.completedRoutes) ? p.completedRoutes : [];
-              window.customPaymentMethods = Array.isArray(p.paymentMethods) ? p.paymentMethods : ["Nakit", "Bonus", "Maximum", "World"];
-              window.cardRewards = p.cardRewards || {};
-              if (p.documents && typeof p.documents === 'object') {
-                for (let [dId, dUri] of Object.entries(p.documents)) { if (dUri) await saveDocToDB(dId, dUri); }
-              }
-              persistAllData(); persistPaymentMethods(); populateYearSelector(); renderTiresTab(); renderAll();
-              alert("✓ JSON yedeği başarıyla geri yüklendi!");
-              e.target.value = "";
-            } catch (err) { alert("JSON Yükleme Hatası:\n" + err.message); }
-          };
-          reader.readAsText(file, "UTF-8");
-        } else {
-          alert("Lütfen geçerli bir .zip veya .json dosyası seçin.");
-        }
-      } catch (err) {
-        alert("Yedek yükleme hatası: " + err.message);
-      }
-    }
-
-    function exportCSV() {
-      try {
-        const safeFuels = (window.fuels && Array.isArray(window.fuels)) ? window.fuels : [];
-        let csv = "Tarih,Km,Tur,Istasyon,Sube,Litre,ToplamTL,BirimFiyat,DolumSeviyesi,Odeme\n";
-        safeFuels.forEach(f => {
-          const unitP = (f.liters > 0) ? (f.total / f.liters).toFixed(2) : "0.00";
-          csv += `${f.date || ''},${f.km || ''},${f.fuelType || 'Benzin/Dizel'},${f.station || ''},"${f.branch || ''}",${f.liters || 0},${f.total || 0},${unitP},${f.isFull ? 'Tam' : 'Kısmi'},${f.paymentMethod || 'Nakit'}\n`;
+      if (Share) {
+        await Share.share({
+          title: fileName,
+          url: saved.uri,
+          dialogTitle: "Dosyayı Kaydet veya Paylaş"
         });
-        const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-        const fileName = `Carveri_Yakit_${new Date().toISOString().split("T")[0]}.csv`;
-        saveOrShareAndroidFile(blob, fileName, "text/csv");
-      } catch (err) {
-        alert("CSV dışa aktarma hatası: " + err.message);
+      } else {
+        alert("✓ Dosya önbelleğe hazırlandı: " + fileName);
       }
+      return;
     }
+  }
+
+  const fileObj = new File([blob], fileName, { type: mimeType });
+  if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+    await navigator.share({ files: [fileObj], title: fileName });
+    return;
+  }
+
+  const downloadUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = downloadUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
+}
+
+function updateLastBackupBadge() {
+  const nowStr = new Date().toLocaleString("tr-TR");
+  lastBackupTimestamp = nowStr;
+  localStorage.setItem(STORAGE_PREFIX + "last_backup", nowStr);
+  const badge = document.getElementById("lastBackupTimeBadge");
+  if (badge) badge.innerText = `Son Yedek: ${nowStr}`;
+}
+
+function applyBackupPayload(p) {
+  window.fuels = Array.isArray(p.fuels) ? p.fuels : [];
+  window.odoLogs = Array.isArray(p.odoLogs) ? p.odoLogs : [];
+  window.expenses = Array.isArray(p.expenses) ? p.expenses : [];
+  window.tireData = p.tires || window.defaultTireData;
+  window.carProfile = p.profile || defaultProfile;
+  window.vehicleNotes = p.notes || "";
+  window.activeRoute = p.activeRoute || null;
+  window.completedRoutes = Array.isArray(p.completedRoutes) ? p.completedRoutes : [];
+  window.customPaymentMethods = Array.isArray(p.paymentMethods)
+    ? p.paymentMethods
+    : ["Nakit", "Bonus", "Maximum", "World"];
+  window.cardRewards = p.cardRewards || {};
+}
+
+function finalizeBackupRestore(inputEl, message) {
+  persistAllData();
+  persistPaymentMethods();
+  populateYearSelector();
+  renderTiresTab();
+  renderAll();
+  alert(message);
+  if (inputEl) inputEl.value = "";
+}
+
+// --- ZIP TABANLI YEDEKLEME SİSTEMİ ---
+async function exportBackupZip() {
+  try {
+    if (typeof JSZip === "undefined") {
+      return alert("JSZip kütüphanesi yüklenemedi. Lütfen kütüphanenin libs klasöründe mevcut olduğunu kontrol edin.");
+    }
+
+    const zip = new JSZip();
+
+    const dataJson = {
+      fuels: Array.isArray(window.fuels) ? window.fuels : [],
+      odoLogs: Array.isArray(window.odoLogs) ? window.odoLogs : [],
+      expenses: Array.isArray(window.expenses) ? window.expenses : [],
+      tires: window.tireData || window.defaultTireData,
+      profile: window.carProfile || defaultProfile,
+      notes: window.vehicleNotes || "",
+      activeRoute: window.activeRoute || null,
+      completedRoutes: Array.isArray(window.completedRoutes) ? window.completedRoutes : [],
+      paymentMethods: Array.isArray(window.customPaymentMethods) ? window.customPaymentMethods : ["Nakit"],
+      cardRewards: window.cardRewards || {},
+      exportedAt: getNowLocalISO()
+    };
+
+    zip.file("veriler.json", JSON.stringify(dataJson, null, 2));
+
+    const docsFolder = zip.folder("belgeler");
+    const allDocs = await getAllDocsFromDB();
+
+    for (const [docId, dataUri] of Object.entries(allDocs)) {
+      if (!dataUri) continue;
+      const commaIdx = dataUri.indexOf(",");
+      if (commaIdx === -1) continue;
+
+      const metaPart = dataUri.substring(0, commaIdx);
+      const base64Content = dataUri.substring(commaIdx + 1);
+
+      let ext = ".jpg";
+      if (metaPart.includes("pdf")) ext = ".pdf";
+      else if (metaPart.includes("png")) ext = ".png";
+      else if (metaPart.includes("webp")) ext = ".webp";
+
+      docsFolder.file(`${docId}${ext}`, base64Content, { base64: true });
+    }
+
+    const blob = await zip.generateAsync({ type: "blob" });
+    const fileName = `Carveri_Yedek_${new Date().toISOString().split("T")[0]}.zip`;
+    await saveOrShareAndroidFile(blob, fileName, "application/zip");
+    updateLastBackupBadge();
+  } catch (err) {
+    if (err && err.name !== "AbortError") {
+      alert("ZIP yedekleme hatası: " + err.message);
+    }
+  }
+}
+
+async function importBackupFile(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  try {
+    if (file.name.toLowerCase().endsWith(".zip")) {
+      if (typeof JSZip === "undefined") {
+        return alert("JSZip kütüphanesi yüklenemedi.");
+      }
+
+      const zip = await JSZip.loadAsync(file);
+      const jsonFile = zip.file("veriler.json");
+      if (!jsonFile) {
+        return alert("Hata: ZIP içinde 'veriler.json' bulunamadı.");
+      }
+
+      const jsonText = await jsonFile.async("text");
+      const p = JSON.parse(jsonText);
+      applyBackupPayload(p);
+
+      const docEntries = Object.keys(zip.files).filter(
+        (k) => k.startsWith("belgeler/") && !zip.files[k].dir
+      );
+
+      for (const path of docEntries) {
+        const fileName = path.split("/").pop();
+        const match = fileName.match(/^(.+?)(\.[^.]*)?$/);
+        const docId = match ? match[1] : fileName;
+        const ext = match && match[2] ? match[2].toLowerCase() : "";
+
+        let mime = "image/jpeg";
+        if (ext === ".pdf") mime = "application/pdf";
+        else if (ext === ".png") mime = "image/png";
+        else if (ext === ".webp") mime = "image/webp";
+
+        const b64 = await zip.file(path).async("base64");
+        const dataUri = `data:${mime};base64,${b64}`;
+        await saveDocToDB(docId, dataUri);
+      }
+
+      finalizeBackupRestore(e.target, "✓ ZIP yedeği başarıyla geri yüklendi!");
+    } else if (file.name.toLowerCase().endsWith(".json")) {
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        try {
+          let rawText = String(ev.target.result || "").trim();
+          if (rawText.charCodeAt(0) === 0xFEFF) rawText = rawText.slice(1);
+          const p = JSON.parse(rawText);
+          applyBackupPayload(p);
+
+          if (p.documents && typeof p.documents === "object") {
+            for (const [dId, dUri] of Object.entries(p.documents)) {
+              if (dUri) await saveDocToDB(dId, dUri);
+            }
+          }
+
+          finalizeBackupRestore(e.target, "✓ JSON yedeği başarıyla geri yüklendi!");
+        } catch (err) {
+          alert("JSON Yükleme Hatası:\n" + err.message);
+        }
+      };
+      reader.readAsText(file, "UTF-8");
+    } else {
+      alert("Lütfen geçerli bir .zip veya .json dosyası seçin.");
+    }
+  } catch (err) {
+    alert("Yedek yükleme hatası: " + err.message);
+  }
+}
+
+async function exportCSV() {
+  try {
+    const safeFuels = Array.isArray(window.fuels) ? window.fuels : [];
+    let csv = "Tarih,Km,Tur,Istasyon,Sube,Litre,ToplamTL,BirimFiyat,DolumSeviyesi,Odeme\n";
+    safeFuels.forEach((f) => {
+      const unitP = f.liters > 0 ? (f.total / f.liters).toFixed(2) : "0.00";
+      csv += `${f.date || ""},${f.km || ""},${f.fuelType || "Benzin/Dizel"},${f.station || ""},"${f.branch || ""}",${f.liters || 0},${f.total || 0},${unitP},${f.isFull ? "Tam" : "Kısmi"},${f.paymentMethod || "Nakit"}\n`;
+    });
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const fileName = `Carveri_Yakit_${new Date().toISOString().split("T")[0]}.csv`;
+    await saveOrShareAndroidFile(blob, fileName, "text/csv");
+  } catch (err) {
+    alert("CSV dışa aktarma hatası: " + err.message);
+  }
+}
 	
 	// --- GITHUB OTOMATİK GÜNCELLEME KONTROLÜ ---
-    const GITHUB_REPO = "suleymannipek/Carveri";
-    const APP_BUILD = 0;
+const GITHUB_REPO = "suleymannipek/Carveri";
+const APP_BUILD = 0;
 
-    async function checkGitHubUpdate() {
-      if (!navigator.onLine) {
-        return alert("İnternet bağlantısı yok. Güncelleme kontrolü için internete bağlanın.");
-      }
-      try {
-        const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-          headers: { "Accept": "application/vnd.github+json" }
-        });
-        if (!res.ok) {
-          return alert("Henüz GitHub üzerinde yayınlanmış bir APK sürümü bulunamadı.");
-        }
-        const data = await res.json();
-        const latestBuild = parseInt((data.tag_name || "").replace("build-", ""), 10) || 0;
-        const apkAsset = (data.assets || []).find(a => a.name && a.name.endsWith(".apk"));
+async function checkGitHubUpdate() {
+  if (!navigator.onLine) {
+    return alert("İnternet bağlantısı yok. Güncelleme kontrolü için internete bağlanın.");
+  }
 
-        if (!apkAsset) {
-          return alert("Son sürümde indirilebilir APK dosyası bulunamadı.");
-        }
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { "Accept": "application/vnd.github+json" }
+    });
 
-        if (latestBuild > APP_BUILD) {
-          const onay = confirm(`Yeni sürüm mevcut! (Sürüm #${latestBuild} — Mevcut: #${APP_BUILD})\n\nYeni APK dosyasını şimdi indirip kurmak ister misiniz?`);
-          if (onay) {
-            window.open(apkAsset.browser_download_url, "_blank");
-          }
-        } else {
-          alert(`✓ Uygulamanız güncel! (Sürüm #${APP_BUILD})`);
-        }
-      } catch (err) {
-        alert("Güncelleme kontrolü başarısız: " + err.message);
-      }
+    if (!res.ok) {
+      return alert("Henüz GitHub üzerinde yayınlanmış bir APK sürümü bulunamadı.");
     }
 
-    async function wipeAllDataSecurely() {
-      if ((document.getElementById("wipeConfirmInput").value || "").trim().toUpperCase() !== "EVET") return alert("Silmek için EVET yazın.");
-      if (confirm("Tüm veriler kalıcı olarak silinecek. Emin misiniz?")) {
-        window.fuels = []; window.odoLogs = []; window.expenses = []; window.activeRoute = null; window.completedRoutes = [];
-        window.tireData = window.defaultTireData; window.carProfile = defaultProfile; window.vehicleNotes = "";
-        window.customPaymentMethods = ["Nakit"]; window.cardRewards = {};
-        await clearAllDocsFromDB();
-        persistAllData(); persistPaymentMethods(); renderAll();
-        alert("Sıfırlandı!"); switchTab("dashboard");
-      }
+    const data = await res.json();
+    const tagMatch = String(data.tag_name || "").match(/(\d+)/);
+    const latestBuild = tagMatch ? parseInt(tagMatch[1], 10) : 0;
+    const apkAsset = (data.assets || []).find((a) => a && a.name && a.name.toLowerCase().endsWith(".apk"));
+
+    if (!apkAsset || !apkAsset.browser_download_url) {
+      return alert("Son sürümde indirilebilir APK dosyası bulunamadı.");
     }
+
+    if (latestBuild > APP_BUILD) {
+      const onay = confirm(
+        `Yeni sürüm mevcut! (Sürüm #${latestBuild} — Mevcut: #${APP_BUILD})\n\nYeni APK dosyasını şimdi indirip kurmak ister misiniz?`
+      );
+      if (onay) {
+        window.open(apkAsset.browser_download_url, "_blank");
+      }
+    } else {
+      alert(`✓ Uygulamanız güncel! (Sürüm #${APP_BUILD})`);
+    }
+  } catch (err) {
+    alert("Güncelleme kontrolü başarısız: " + err.message);
+  }
+}
+
+async function wipeAllDataSecurely() {
+  const inputEl = document.getElementById("wipeConfirmInput");
+  const confirmText = (inputEl && inputEl.value ? inputEl.value : "").trim().toUpperCase();
+
+  if (confirmText !== "EVET") {
+    return alert("Silmek için EVET yazın.");
+  }
+
+  if (!confirm("Tüm veriler kalıcı olarak silinecek. Emin misiniz?")) {
+    return;
+  }
+
+  try {
+    window.fuels = [];
+    window.odoLogs = [];
+    window.expenses = [];
+    window.activeRoute = null;
+    window.completedRoutes = [];
+    window.tireData = window.defaultTireData;
+    window.carProfile = defaultProfile;
+    window.vehicleNotes = "";
+    window.customPaymentMethods = ["Nakit"];
+    window.cardRewards = {};
+
+    if (typeof clearAllDocsFromDB === "function") {
+      await clearAllDocsFromDB();
+    }
+
+    persistAllData();
+    persistPaymentMethods();
+    renderAll();
+
+    if (inputEl) inputEl.value = "";
+    alert("Sıfırlandı!");
+    switchTab("dashboard");
+  } catch (err) {
+    alert("Sıfırlama sırasında hata oluştu: " + err.message);
+  }
+}
 
     // --- FUEL.JS & ODO.JS (YAKIT, KM, ROTA) ---
     window.fuels = getPersistedData("fuels", ["ototakip_fuels", "oto_fuels_v8"], []);
